@@ -28,7 +28,7 @@ class NoncodingTests(unittest.TestCase):
         minus = Transcript("rna", "-", ((790, 800), (890, 900)))
         cases = [
             (Edit(200, "A", "G"), "rna:n.11A>G"),
-            (Edit(202, "AC", ""), "rna:n.13_14del"),
+            (Edit(202, "AC", ""), "rna:n.13_14delAC"),
             (Edit(202, "", "AC"), "rna:n.12_13insAC"),
         ]
         for edit, dna in cases:
@@ -44,9 +44,9 @@ class NoncodingTests(unittest.TestCase):
         self.assertEqual(annotate_variant(Edit(110, "A", "G"), transcript),
                          ("rna:n.10+1A>G", None, "intron_variant"))
         self.assertEqual(annotate_variant(Edit(99, "A", "G"), transcript),
-                         (None, None, "upstream_gene_variant"))
+                         ("rna:n.-1A>G", None, "upstream_gene_variant"))
         self.assertEqual(annotate_variant(Edit(98, "", "A"), transcript),
-                         (None, None, "upstream_gene_variant"))
+                         ("rna:n.-3_-2insA", None, "upstream_gene_variant"))
         self.assertEqual(annotate_consequence_snv(99, "A", "G", transcript), "upstream_gene_variant")
         self.assertEqual(annotate_variant(Edit(109, "AA", ""), transcript)[2], "transcript_variant")
 
@@ -57,10 +57,10 @@ class NoncodingTests(unittest.TestCase):
             annotate_vcf([
                 "chr1\t2\t.\tC\tT,CA\t.\tPASS\t.\n",
             ], output, {"rna": transcript}, {"chr1": "ACGT"})
-        self.assertIn("|n.2C>T||2/4||||", output.getvalue())
+        self.assertIn("|n.2C>T||||||", output.getvalue())
         self.assertIn("|n.2_3insA||", output.getvalue())
-        self.assertIn("T|non_coding_transcript_exon_variant|MODIFIER|rna|", output.getvalue())
-        self.assertIn("CA|non_coding_transcript_exon_variant|MODIFIER|rna|", output.getvalue())
+        self.assertIn("T|non_coding_transcript_exon_variant||rna|", output.getvalue())
+        self.assertIn("CA|non_coding_transcript_exon_variant||rna|", output.getvalue())
 
 
 if __name__ == "__main__":

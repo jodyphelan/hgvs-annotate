@@ -11,4 +11,4 @@ license-files = ["LICENSE"]
 dynamic = ["version", "description"]
 
 [project.scripts]
-vcf-hgvs-annotate = "hgvs_annotate.cli:main"
+vcf-hgvs = "hgvs_annotate.cli:main"
