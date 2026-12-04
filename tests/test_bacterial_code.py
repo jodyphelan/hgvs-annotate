@@ -12,7 +12,7 @@ class BacterialCodeTests(unittest.TestCase):
                                 ("ATC", "Ile"), ("ATA", "Ile"), ("ATG", "Met"),
                                 ("GTG", "Val")]:
             with self.subTest(codon=codon):
-                self.assertEqual(_translate(codon + codon + "TAA"), ["Met", internal, "Ter"])
+                self.assertEqual(_translate(codon + codon + "TAA"), ["Met", internal, "*"])
 
     def test_start_changes_on_both_strands(self):
         cases = [("ATG", 0, "G", "p.Met1=", "initiator_codon_variant"),
@@ -38,11 +38,11 @@ class BacterialCodeTests(unittest.TestCase):
         self.assertEqual(annotate_variant(Edit(3, "G", "A"), tx, "GTGGTGGAATAA")[1:],
                          ("p.Val2Met", "missense_variant"))
         self.assertEqual(annotate_variant(Edit(0, "GTG", "ATT"), tx, "GTGGTGGAATAA")[1:],
-                         ("p.=", "protein_altering_variant"))
+                         ("p.=", "synonymous_variant"))
         self.assertEqual(annotate_variant(Edit(0, "GTG", "GCC"), tx, "GTGGTGGAATAA")[1:],
                          ("p.Met1?", "start_lost"))
         self.assertEqual(annotate_variant(Edit(3, "GTG", ""), tx, "GTGGTGGAATAA")[1:],
-                         ("p.Val2del", "inframe_deletion"))
+                         ("p.Val2del", "conservative_inframe_deletion"))
 
     def test_vcf_default_with_fasta_and_without(self):
         tx = Transcript("tx", "+", ((0, 9),), 0, 9, "chr1")
@@ -51,7 +51,7 @@ class BacterialCodeTests(unittest.TestCase):
         annotate_vcf([line], output, {"tx": tx}, {"chr1": "GTGGAATAA"})
         self.assertIn("|p.Met1=|", output.getvalue())
         self.assertNotIn("p.Met1%3D", output.getvalue())
-        self.assertIn("initiator_codon_variant|LOW", output.getvalue())
+        self.assertIn("initiator_codon_variant||", output.getvalue())
         output = StringIO()
         annotate_vcf([line], output, {"tx": tx})
         self.assertIn("coding_sequence_variant", output.getvalue())

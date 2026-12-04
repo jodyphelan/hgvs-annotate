@@ -29,11 +29,16 @@ def parse_gff(lines: Iterable[str]) -> dict[str, Transcript]:
         if not line.strip() or line.startswith("#"):
             continue
         seqid, source, feature, start, end, score, strand, phase, attributes = line.rstrip("\r\n").split("\t")
+        is_gene = feature == "gene" or feature.endswith("_gene")
         is_transcript = feature.endswith("RNA") or feature in {"transcript", "pseudogenic_transcript"}
-        if feature not in {"gene", "exon", "CDS"} and not is_transcript:
+        if feature not in {"exon", "CDS", "pseudogene"} and not is_gene and not is_transcript:
             continue
         attrs = dict(item.split("=", 1) for item in attributes.split(";") if item and item != ".")
-        if feature == "gene":
+        if feature == "pseudogene":
+            # ENA uses the same feature type for the gene and its transcript.
+            is_transcript = "Parent" in attrs
+            is_gene = not is_transcript
+        if is_gene:
             gene_id = unquote(attrs["ID"])
             genes.add(gene_id)
             gene_attributes[gene_id] = {key: unquote(value) for key, value in attrs.items()}

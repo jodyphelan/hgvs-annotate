@@ -18,7 +18,7 @@ class AblationTests(unittest.TestCase):
         annotate_vcf([line], output, {"katG": transcript}, genome={}, upstream_distance=0)
         result = output.getvalue()
         self.assertIn("|c.-6905_*162del|p.0?|", result)
-        self.assertIn("ANN=<DEL>|transcript_ablation|HIGH|gene-Rv1908c|", result)
+        self.assertIn("ANN=<DEL>|transcript_ablation||gene-Rv1908c|", result)
         self.assertIn("PRECISE;SVTYPE=DEL;END=2163016;CIPOS=-3,3;CIEND=-3,3", result)
         self.assertTrue(result.endswith("\tGT\t1/1\n"))
 
@@ -34,7 +34,8 @@ class AblationTests(unittest.TestCase):
                 # Removing only the CDS is not full transcript ablation.
                 self.assertEqual(annotate_deletion(103, 207, transcript)[2], "transcript_variant")
                 self.assertEqual(annotate_variant(Edit(98, "A" * 114, ""), transcript),
-                                 annotate_deletion(98, 212, transcript))
+                                 ("tx:c.-5_*5del" + ("A" if strand == "+" else "T") * 114,
+                                  "p.0?", "transcript_ablation"))
 
     def test_noncoding_ablation(self):
         transcript = Transcript("rna", "+", ((100, 110),))

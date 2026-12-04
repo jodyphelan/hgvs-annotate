@@ -2,11 +2,45 @@ import unittest
 from io import StringIO
 from pathlib import Path
 
+from hgvs_annotate.cli import annotate_vcf
 from hgvs_annotate.gff import load_gff, parse_gff
 from hgvs_annotate.hgvs import annotate_protein_snv, annotate_snv
 
 
 class GffTests(unittest.TestCase):
+    def test_pseudogene_gene_and_transcript_metadata(self):
+        lines = [
+            "Chromosome\tena\tpseudogene\t2356729\t2358033\t.\t-\t.\tID=gene:Rv2098c;Name=PE_PGRS36;biotype=pseudogene;gene_id=Rv2098c\n",
+            "Chromosome\tena\tpseudogene\t2356729\t2358033\t.\t-\t.\tID=transcript:Rv2098c;Parent=gene:Rv2098c;Name=PE_PGRS36-1;biotype=pseudogene;transcript_id=Rv2098c\n",
+            "Chromosome\tena\texon\t2356729\t2358033\t.\t-\t.\tParent=transcript:Rv2098c;Name=Rv2098c-1;rank=1\n",
+        ]
+        for records in (lines, list(reversed(lines))):
+            models = parse_gff(records)
+            self.assertEqual(list(models), ["transcript:Rv2098c"])
+            tx = models["transcript:Rv2098c"]
+            self.assertEqual((tx.gene_name, tx.gene_id, tx.feature_id, tx.biotype),
+                             ("PE_PGRS36", "Rv2098c", "Rv2098c", "pseudogene"))
+            self.assertFalse(tx.is_coding)
+            output = StringIO()
+            annotate_vcf(["Chromosome\t2357268\t.\tTGCC\tT\t.\t.\t.\n"], output, models)
+            self.assertIn('ANN=T|non_coding_transcript_exon_variant||PE_PGRS36|Rv2098c||Rv2098c|||n.763_765delGGC||||||', output.getvalue())
+
+    def test_rna_gene_metadata_in_ann(self):
+        lines = [
+            "Chromosome\tena\trRNA_gene\t1471846\t1473382\t.\t+\t.\tID=gene:EBG00000313325;Name=rrs;biotype=rRNA;gene_id=EBG00000313325;logic_name=ena_rna\n",
+            "Chromosome\tena\trRNA\t1471846\t1473382\t.\t+\t.\tID=transcript:EBG00000313325;Parent=gene:EBG00000313325;Name=rrs;biotype=rRNA;transcript_id=EBG00000313325\n",
+            "Chromosome\tena\texon\t1471846\t1473382\t.\t+\t.\tParent=transcript:EBG00000313325;Name=EBG00000313325;rank=1\n",
+        ]
+        for records in (lines, list(reversed(lines))):
+            models = parse_gff(records)
+            tx = models["transcript:EBG00000313325"]
+            self.assertEqual(tx.gene_name, "rrs")
+            self.assertEqual(tx.gene_id, "EBG00000313325")
+            self.assertFalse(tx.is_coding)
+            output = StringIO()
+            annotate_vcf(["Chromosome\t1472362\t.\tC\tT\t.\t.\t.\n"], output, models)
+            self.assertIn('ANN=T|non_coding_transcript_exon_variant||rrs|EBG00000313325||EBG00000313325|||n.517C>T||||||', output.getvalue())
+
     def test_gene_linked_cds_without_exons(self):
         lines = StringIO(
             "chr1\ttest\tCDS\t101\t112\t.\t+\t0\tID=cds1;Parent=gene1\n"

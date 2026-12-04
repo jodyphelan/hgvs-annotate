@@ -17,7 +17,7 @@ _CODONS = {
         "Ile": "ATT ATC ATA", "Met": "ATG", "Val": "GTT GTC GTA GTG",
         "Ser": "TCT TCC TCA TCG AGT AGC", "Pro": "CCT CCC CCA CCG",
         "Thr": "ACT ACC ACA ACG", "Ala": "GCT GCC GCA GCG",
-        "Tyr": "TAT TAC", "Ter": "TAA TAG TGA", "His": "CAT CAC",
+        "Tyr": "TAT TAC", "*": "TAA TAG TGA", "His": "CAT CAC",
         "Gln": "CAA CAG", "Asn": "AAT AAC", "Lys": "AAA AAG",
         "Asp": "GAT GAC", "Glu": "GAA GAG", "Cys": "TGT TGC",
         "Trp": "TGG", "Arg": "CGT CGC CGA CGG AGA AGG",
@@ -30,6 +30,10 @@ _CODONS = {
 def _translate_codon(codon: str, first: bool = False) -> str:
     """Use table 11 initiation only at the first codon of a complete CDS."""
     return "Met" if first and codon in _START_CODONS else _CODONS[codon]
+
+
+def _aa_label(amino_acid: str, position: int) -> str:
+    return f"{'Ter' if amino_acid == '*' else amino_acid}{position}"
 
 
 @dataclass(frozen=True)
@@ -85,12 +89,12 @@ class Transcript:
         return str(offset - cds_first + 1)
 
     def position(self, pos: int) -> str:
-        """Return a c./n. coordinate; coding coordinates extend outside the transcript."""
+        """Return a c./n. coordinate, including upstream offsets."""
         exons = self._ordered_exons()
         if self.is_upstream(pos):
-            if not self.is_coding:
-                raise ValueError("Upstream n. coordinates are not supported")
             first = exons[0][0] if self.strand == "+" else exons[0][1] - 1
+            if not self.is_coding:
+                return str(-abs(pos - first))
             cds_first = self.cds_start if self.strand == "+" else self.cds_end - 1
             return str(-(self._offset(cds_first) + abs(pos - first)))
         for start, end in exons:
@@ -166,9 +170,9 @@ def annotate_consequence_snv(
         return "initiator_codon_variant"
     if aa_pos == 1 and old == "Met" and new != old:
         return "start_lost"
-    if old == "Ter":
-        return "stop_retained_variant" if new == "Ter" else "stop_lost"
-    if new == "Ter":
+    if old == "*":
+        return "stop_retained_variant" if new == "*" else "stop_lost"
+    if new == "*":
         return "stop_gained"
     return "synonymous_variant" if old == new else "missense_variant"
 
@@ -195,11 +199,11 @@ def annotate_protein_snv(
         change = "Met1="
     elif aa_pos == 1 and old == "Met" and new != old:
         change = "Met1?"
-    elif old == new:
-        change = f"{old}{aa_pos}{new}"
-    elif old == "Ter":
+    elif old == new == "*":
+        change = f"{_aa_label(old, aa_pos)}Ter"
+    elif old == "*":
         # CDS alone cannot tell us where the extended protein would terminate.
-        change = f"Ter{aa_pos}{new}extTer?"
+        change = f"{_aa_label(old, aa_pos)}{new}ext*?"
     else:
         change = f"{old}{aa_pos}{new}"
     return f"p.{change}"

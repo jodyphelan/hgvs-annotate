@@ -92,6 +92,14 @@ def annotate_vcf(
                 edit = trim_variant(pos, ref, alt)
                 left, right = edit.span
             for key, transcript, start, end in by_chromosome[chromosome]:
+                is_insertion = bool(mobile_element) or (not symbolic_deletion and not edit.ref)
+                if is_insertion:
+                    tx_start = min(s for s, _ in transcript.exons)
+                    tx_end = max(e for _, e in transcript.exons)
+                    # Boundary insertions have only one flank in the transcript.
+                    # Wholly upstream events still follow the window rules below.
+                    if left < tx_start < right or left < tx_end < right:
+                        continue
                 ann_left, ann_right = left, right
                 if left >= end or right <= start:
                     length = (circular_lengths or {}).get(chromosome)
@@ -127,7 +135,10 @@ def annotate_vcf(
                         edit, transcript, cds_cache.get(key),
                         genome[chromosome] if genome is not None else None,
                     )
-                annotations.append((impact(consequence), format_ann(alt, transcript, dna, protein, consequence, ann_left, ann_right)))
+                annotations.append((impact(consequence), format_ann(
+                    alt, transcript, dna, protein, consequence, ann_left, ann_right,
+                    is_insertion=is_insertion,
+                )))
         info = [value for value in fields[7].split(";") if value != "." and not value.startswith(("HGVS=", "SO=", "ANN="))]
         if annotations:
             priorities = {"HIGH": 0, "MODERATE": 1, "LOW": 2, "MODIFIER": 3}

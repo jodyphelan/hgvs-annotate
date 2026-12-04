@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .hgvs import (
-    Transcript, _START_CODONS, _translate_codon,
+    Transcript, _START_CODONS, _aa_label, _translate_codon,
     annotate_consequence_snv, annotate_protein_snv, annotate_snv,
 )
 
@@ -56,11 +56,12 @@ def annotate_deletion(
     tx_start = min(s for s, _ in transcript.exons)
     tx_end = max(e for _, e in transcript.exons)
     dna = None
-    if transcript.is_coding or (tx_start <= start and end <= tx_end):
+    upstream = transcript.is_upstream(start) and transcript.is_upstream(end - 1)
+    if transcript.is_coding or upstream or (tx_start <= start and end <= tx_end):
         dna = f"{transcript.accession}:{transcript.dna_prefix}.{_range(transcript, start, end)}del"
     if start <= tx_start and end >= tx_end:
         return dna, "p.0?" if transcript.is_coding else None, "transcript_ablation"
-    if transcript.is_upstream(start) and transcript.is_upstream(end - 1):
+    if upstream:
         return dna, None, "upstream_gene_variant"
     return dna, None, "transcript_variant"
 
@@ -74,16 +75,20 @@ def _shift(edit: Edit, transcript: Transcript, reference: str) -> Edit:
     if exon is None:
         return edit
     low, high = exon
-    start, motif = edit.start, edit.ref or edit.alt
     if transcript.strand == "+":
         # Leave both insertion flanks inside the exon.
-        limit = high if edit.ref else high - 1
-        while start + len(edit.ref) < limit and reference[start + len(edit.ref)] == motif[0]:
-            start, motif = start + 1, motif[1:] + motif[0]
-    else:
-        limit = low if edit.ref else low + 1
-        while start > limit and reference[start - 1] == motif[-1]:
-            start, motif = start - 1, motif[-1] + motif[:-1]
+        return _shift_forward(edit, reference, high if edit.ref else high - 1)
+    start, motif = edit.start, edit.ref or edit.alt
+    limit = low if edit.ref else low + 1
+    while start > limit and reference[start - 1] == motif[-1]:
+        start, motif = start - 1, motif[-1] + motif[:-1]
+    return Edit(start, motif if edit.ref else "", motif if edit.alt else "")
+
+
+def _shift_forward(edit: Edit, reference: str, limit: int) -> Edit:
+    start, motif = edit.start, edit.ref or edit.alt
+    while start + len(edit.ref) < limit and reference[start + len(edit.ref)] == motif[0]:
+        start, motif = start + 1, motif[1:] + motif[0]
     return Edit(start, motif if edit.ref else "", motif if edit.alt else "")
 
 
@@ -99,8 +104,6 @@ def annotate_mobile_insertion(
     tx_start = min(s for s, _ in transcript.exons)
     tx_end = max(e for _, e in transcript.exons)
     upstream = transcript.is_upstream(left) and transcript.is_upstream(right - 1)
-    if upstream and not transcript.is_coding:
-        return None, None, "upstream_gene_variant"
     if (left < tx_start or right > tx_end) and not upstream:
         return None, None, "transcript_variant"
     dna = f"{transcript.accession}:{transcript.dna_prefix}.{_range(transcript, left, right)}_ins[{element}]"
@@ -126,7 +129,7 @@ def _translate(sequence: str) -> list[str]:
     for offset in range(0, len(sequence) - 2, 3):
         amino_acid = _translate_codon(sequence[offset:offset + 3], offset == 0)
         protein.append(amino_acid)
-        if amino_acid == "Ter":
+        if amino_acid == "*":
             break
     return protein
 
@@ -143,15 +146,15 @@ def _protein_edit(cds: str, start: int, end: int, inserted: str) -> str:
         return "p.="
     if first == len(old) or first == len(new):
         return "p.?"
-    label = f"{old[first]}{first + 1}"
-    if new[first] == "Ter":
-        return f"p.{label}Ter"
-    if old[first] == "Ter":
-        distance = str(new.index("Ter") - first + 1) if "Ter" in new else "?"
-        return f"p.{label}{new[first]}extTer{distance}"
+    label = _aa_label(old[first], first + 1)
+    if new[first] == "*":
+        return f"p.{label}*"
+    if old[first] == "*":
+        distance = str(new.index("*") - first + 1) if "*" in new else "?"
+        return f"p.{label}{new[first]}ext*{distance}"
     if (len(inserted) - (end - start)) % 3:
         return f"p.{label}fs"
-    if not new or new[-1] != "Ter":
+    if not new or new[-1] != "*":
         return "p.?"
 
     old_end, new_end = len(old), len(new)
@@ -160,14 +163,14 @@ def _protein_edit(cds: str, start: int, end: int, inserted: str) -> str:
     added = "".join(new[first:new_end])
 
     def aa_range(left: int, right: int) -> str:
-        a, b = f"{old[left]}{left + 1}", f"{old[right - 1]}{right}"
+        a, b = _aa_label(old[left], left + 1), _aa_label(old[right - 1], right)
         return a if right - left == 1 else f"{a}_{b}"
 
     if old_end == first:
         count = new_end - first
         if first >= count and old[first - count:first] == new[first:new_end]:
             return f"p.{aa_range(first - count, first)}dup"
-        return f"p.{old[first - 1]}{first}_{old[first]}{first + 1}ins{added}"
+        return f"p.{_aa_label(old[first - 1], first)}_{label}ins{added}"
     location = aa_range(first, old_end)
     if not added:
         return f"p.{location}del"
@@ -197,9 +200,9 @@ def annotate_variant(
         tx_start = min(s for s, _ in transcript.exons)
         tx_end = max(e for _, e in transcript.exons)
         if left <= tx_start and right >= tx_end:
-            return annotate_deletion(left, right, transcript)
-    if not transcript.is_coding and transcript.is_upstream(left) and transcript.is_upstream(right - 1):
-        return None, None, "upstream_gene_variant"
+            dna, protein, consequence = annotate_deletion(left, right, transcript)
+            deleted = edit.ref if transcript.strand == "+" else reverse_complement(edit.ref)
+            return dna + deleted if dna is not None else None, protein, consequence
     if len(edit.ref) == len(edit.alt) == 1:
         return (
             annotate_snv(edit.start, edit.ref, edit.alt, transcript),
@@ -216,12 +219,17 @@ def annotate_variant(
         return None, None, "transcript_variant"
 
     alt = edit.alt if transcript.strand == "+" else reverse_complement(edit.alt)
+    ref = edit.ref if transcript.strand == "+" else reverse_complement(edit.ref)
     location = _range(transcript, left, right)
-    change = f"{location}delins{alt}" if edit.ref and alt else f"{location}del" if edit.ref else f"{location}ins{alt}"
+    change = f"{location}delins{alt}" if edit.ref and alt else f"{location}del{ref}" if edit.ref else f"{location}ins{alt}"
     if not edit.ref and reference is not None:
         dup_start = edit.start - len(edit.alt) if transcript.strand == "+" else edit.start
         dup_end = dup_start + len(edit.alt)
-        if any(s <= dup_start and dup_end <= e for s, e in transcript.exons) and reference[dup_start:dup_end] == edit.alt:
+        duplication_region = (
+            any(s <= dup_start and dup_end <= e for s, e in transcript.exons)
+            or (upstream and transcript.is_upstream(dup_start) and transcript.is_upstream(dup_end - 1))
+        )
+        if duplication_region and 0 <= dup_start < dup_end <= len(reference) and reference[dup_start:dup_end] == edit.alt:
             change = f"{_range(transcript, dup_start, dup_end)}dup{alt}"
     dna = f"{transcript.accession}:{transcript.dna_prefix}.{change}"
     if upstream:
@@ -250,9 +258,17 @@ def annotate_variant(
     elif delta % 3:
         consequence = "frameshift_variant"
     elif delta > 0:
-        consequence = "inframe_insertion"
+        consequence = "conservative_inframe_insertion"
+        if not edit.ref and start % 3:
+            codon_start = start - start % 3
+            if cds is None or altered[codon_start:codon_start + 3] != cds[codon_start:codon_start + 3]:
+                consequence = "disruptive_inframe_insertion"
     elif delta < 0:
-        consequence = "inframe_deletion"
+        consequence = "conservative_inframe_deletion"
+        if not edit.alt and start % 3:
+            codon_start = start - start % 3
+            if cds is None or altered[codon_start:codon_start + 3] != cds[codon_start:codon_start + 3]:
+                consequence = "disruptive_inframe_deletion"
     else:
         consequence = "protein_altering_variant"
     protein = None
@@ -262,4 +278,9 @@ def annotate_variant(
         if cds[start:end] != ref:
             raise ValueError("Reference allele does not match the CDS")
         protein = _protein_edit(cds, start, end, alt)
+        # Prefer the immediate-stop outcome over the underlying frameshift.
+        if consequence == "frameshift_variant" and protein.endswith("*"):
+            consequence = "stop_gained"
+        elif consequence == "protein_altering_variant" and protein == "p.=":
+            consequence = "synonymous_variant"
     return dna, protein, consequence

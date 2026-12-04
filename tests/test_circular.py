@@ -16,8 +16,8 @@ class CircularTests(unittest.TestCase):
                 "QNAME=NC_000962.3;QSTART=4411522;QSTRAND=+\tGT:AD\t1/1:0,100\n")
         output = StringIO()
         annotate_vcf([line], output, {"tx": tx}, circular_lengths={"NC_000962.3": 4411532})
-        self.assertIn("|c.-11G>C|||||11|", output.getvalue())
-        self.assertIn("ANN=C|upstream_gene_variant|MODIFIER|gene-Rv0001|", output.getvalue())
+        self.assertIn("|c.-11G>C||||||", output.getvalue())
+        self.assertIn("ANN=C|upstream_gene_variant||gene-Rv0001|", output.getvalue())
         self.assertIn("QSTART=4411522;QSTRAND=+", output.getvalue())
         self.assertTrue(output.getvalue().endswith("\tGT:AD\t1/1:0,100\n"))
 
@@ -44,7 +44,7 @@ class CircularTests(unittest.TestCase):
         tx = Transcript("tx", "+", ((0, 9),), 0, 9, "chr1")
         for ref, alt, info, dna in [
             ("A", "AT", ".", "c.-3_-2insT"),
-            ("AAA", "A", ".", "c.-2_-1del"),
+            ("AAA", "A", ".", "c.-2_-1delAA"),
             ("A", "<DEL>", "END=100", "c.-2_-1del"),
             ("A", "<INS:ME:IS6110>", ".", "c.-3_-2_ins[IS6110]"),
         ]:
@@ -67,10 +67,10 @@ class CircularTests(unittest.TestCase):
         annotate_vcf(["chr1\t98\t.\tA\tG\t.\t.\t.\n"], output, models,
                      circular_lengths={"chr1": 100})
         result = output.getvalue()
-        self.assertIn("G|upstream_gene_variant|MODIFIER|first|", result)
-        self.assertIn("G|coding_sequence_variant|MODIFIER|last|", result)
-        self.assertIn("G|upstream_gene_variant|MODIFIER|rna|rna|transcript|rna|non_coding|||||||3|", result)
-        self.assertEqual(result.count("G|coding_sequence_variant|MODIFIER|last|"), 1)
+        self.assertIn("G|upstream_gene_variant||first|", result)
+        self.assertIn("G|coding_sequence_variant||last|", result)
+        self.assertIn('G|upstream_gene_variant||rna|rna||rna|||n.-3A>G||||||', result)
+        self.assertEqual(result.count("G|coding_sequence_variant||last|"), 1)
 
     def test_cli_gff_lengths_default_and_linear(self):
         with TemporaryDirectory(dir=Path(__file__).parent) as directory:

@@ -44,9 +44,9 @@ class HgvsTests(unittest.TestCase):
         cases = [
             (200, "G", "A", "p.Glu2Lys"),
             (202, "A", "G", "p.Glu2Glu"),
-            (204, "G", "A", "p.Trp3Ter"),
+            (204, "G", "A", "p.Trp3*"),
             (103, "T", "C", "p.Met1?"),
-            (206, "T", "C", "p.Ter4GlnextTer?"),
+            (206, "T", "C", "p.Ter4Glnext*?"),
             (208, "A", "G", "p.Ter4Ter"),
             (100, "A", "C", None),
             (209, "A", "C", None),
