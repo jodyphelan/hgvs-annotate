@@ -72,16 +72,18 @@ class CircularTests(unittest.TestCase):
         self.assertIn('G|upstream_gene_variant||rna|rna||rna|||n.-3A>G||||||', result)
         self.assertEqual(result.count("G|coding_sequence_variant||last|"), 1)
 
-    def test_cli_gff_lengths_default_and_linear(self):
+    def test_cli_circular_default_and_linear(self):
         with TemporaryDirectory(dir=Path(__file__).parent) as directory:
             gff, vcf = Path(directory) / "test.gff", Path(directory) / "test.vcf"
             gff.write_text("##sequence-region chr1 1 100\n"
                            "chr1\ttest\tgene\t1\t9\t.\t+\t.\tID=tx\n"
                            "chr1\ttest\tCDS\t1\t9\t.\t+\t0\tParent=tx\n")
             vcf.write_text("chr1\t98\t.\tA\tG\t.\t.\t.\n")
+            fasta = Path(directory) / "test.fasta"
+            fasta.write_text(">chr1\n" + "ATGGAATAA" + "A" * 91 + "\n")
             for flags in ([], ["--linear"]):
                 output = StringIO()
-                with patch("sys.argv", ["annotate.py", "--gff", str(gff), "--vcf", str(vcf)] + flags):
+                with patch("sys.argv", ["annotate.py", "--gff", str(gff), "--fasta", str(fasta), str(vcf)] + flags):
                     with redirect_stdout(output), redirect_stderr(StringIO()):
                         main()
                 self.assertEqual("upstream_gene_variant" in output.getvalue(), not flags)

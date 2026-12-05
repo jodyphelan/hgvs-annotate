@@ -1,8 +1,10 @@
 """Annotate VCF substitutions and indels with HGVS and SO consequences."""
 
 import argparse
+import gzip
 import sys
 from collections import defaultdict
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Iterable, Optional, TextIO
 
@@ -11,9 +13,6 @@ from .ann import ANN_HEADER, format_ann, impact
 from .gff import load_gff, load_sequence_lengths
 from .hgvs import Transcript
 from .variants import Edit, annotate_deletion, annotate_mobile_insertion, annotate_variant, trim_variant
-
-
-DEFAULT_GFF = Path(__file__).resolve().parents[2] / "example_data" / "GCF_000195955.2_ASM19595v2_genomic.gff"
 
 
 def load_fasta(path: Path) -> dict[str, str]:
@@ -150,22 +149,33 @@ def annotate_vcf(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--vcf", required=True, type=Path)
-    parser.add_argument("--gff", type=Path, default=DEFAULT_GFF, help="GFF3 annotation (default: H37Rv example in source checkout)")
-    parser.add_argument("--fasta", type=Path, help="Reference genome FASTA, required for protein HGVS")
+    parser.add_argument("input", nargs="?", type=Path,
+                        help="Input VCF or .vcf.gz file (default: stdin)")
+    parser.add_argument("--vcf", type=Path, help="Alternative to the positional input path")
+    parser.add_argument("--gff", required=True, type=Path, help="GFF3 annotation file")
+    parser.add_argument("--fasta", required=True, type=Path, help="Reference genome FASTA")
     parser.add_argument("--upstream", type=int, default=5000, metavar="BASES", help="Upstream window (default: 5000; 0 disables)")
     parser.add_argument("--linear", action="store_true", help="Disable circular upstream annotation (default: circular where sequence length is known)")
     args = parser.parse_args()
+    if args.input is not None and args.vcf is not None:
+        parser.error("specify the VCF either as a positional path or with --vcf")
     if not args.gff.is_file():
         parser.error("GFF file not found; supply --gff with the path to your annotation file")
+    if not args.fasta.is_file():
+        parser.error("Reference genome FASTA not found; supply --fasta with the path to your FASTA file")
     transcripts = load_gff(args.gff)
-    genome = load_fasta(args.fasta) if args.fasta is not None else None
+    genome = load_fasta(args.fasta)
     circular_lengths = {} if args.linear else load_sequence_lengths(args.gff)
-    if not args.linear and genome is not None:
+    if not args.linear:
         circular_lengths.update({seqid: len(sequence) for seqid, sequence in genome.items()})
-    if genome is None:
-        print("Supply --fasta for protein HGVS, specific SNV consequences, and exonic indel normalization.", file=sys.stderr)
-    with args.vcf.open() as lines:
+    vcf_path = args.input or args.vcf
+    if vcf_path is None or vcf_path == Path("-"):
+        source = nullcontext(sys.stdin)
+    elif vcf_path.suffix == ".gz":
+        source = gzip.open(vcf_path, "rt", encoding="utf-8")
+    else:
+        source = vcf_path.open(encoding="utf-8")
+    with source as lines:
         annotate_vcf(lines, sys.stdout, transcripts, genome, args.upstream, circular_lengths)
 
 

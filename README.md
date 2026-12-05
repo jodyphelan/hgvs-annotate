@@ -34,9 +34,17 @@ And these are the fields that are actually populated:
 
 ## Annotating a VCF
 
+Pass the GFF3 annotation with `--gff` and reference FASTA with `--fasta`. The repository includes an
+example GFF, FASTA, and VCF in `python/example_data/`.
+
 ```sh
-vcf-hgvs --vcf example_data/test.vcf --gff annotations.gff --fasta genome.fasta > annotated.vcf
+cat input.vcf | vcf-hgvs --gff annotations.gff --fasta genome.fasta > annotated.vcf
+vcf-hgvs --gff annotations.gff --fasta genome.fasta input.vcf > annotated.vcf
+vcf-hgvs --gff annotations.gff --fasta genome.fasta input.vcf.gz > annotated.vcf
 ```
+
+Omit the input path or use `-` to read a plain-text VCF from stdin.
+Existing commands can still specify the input path with `--vcf`.
 
 
 ## Citing this tool
