@@ -1,7 +1,7 @@
 # HGVS annotation tool for VCF files
 
 > [!CAUTION]
-> This project has been vibe coded - the outputs of the tools have been compared to snpEff.
+> This project has been vibe coded but I am putting a lot of effort into ensuring the outputs of tool have been compared to snpEff and the HGVS specification for correctness. It is still under development, so I would not yet use it for production purposes.
 
 This repository contains the code for a tool to annotate variants from a VCF with HGVS notation. It has been heavily inspired by snpEff but is not completely identical in output.
 
